@@ -42,7 +42,7 @@ Clinical progression is strongly linked to grey matter atrophy in multiple scler
 
 ### Data Availability
 
-- MS imaging data is subject to ethical restrictions and available upon reasonable request to m.barrantescepas@amsterdamumc.nl
+- All data needed to evaluate the conclusions of this work are present in the manuscript  and/or the Supplementary Materials. Group-level data is available at https://zenodo.org/records/18632256. Due to the explicit terms of the informed consent signed by the study participants, and in compliance with GDPR regulations, individual-level participants metrics cannot be hosted in an open public repository. However, pseudonymized datasets can be made available to qualified researchers for non-commercial research replication purposes. Requests for data access must be submitted to the MS Center Amsterdam (contact via email: bureaumscentrum@amsterdamumc.nl) and are subject to the approval of a formal Material Transfer Agreement. The code used for the analyses is available on GitHub (https://github.com/giupontillo/AtrophyModellingMS) and Zenodo https://zenodo.org/records/18632256. All additional resources are cited in the manuscript and/or the Supplementary Materials.
 - Normative datasets were used from the ENIGMA toolbox but are available: 
 	- Human Connectome Project (HCP): https://www.humanconnectome.org/ 
 	- Allen Human Brain Atlas (AHBA): https://human.brain-map.org/
