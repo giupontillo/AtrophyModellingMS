@@ -469,6 +469,7 @@ output_folder2 = f"{dir}/output/oct/cross_group2_results"
 os.makedirs(output_folder1, exist_ok=True)
 os.makedirs(output_folder2, exist_ok=True)
 
+
 # ################# ATROPHY CROSS HYDRA 1 ################# 
 atrophy1_d100_ctx = atrophy_cross_group1_100.iloc[:,:-14].to_numpy() #remove sctx
 atrophy1_d400_ctx = atrophy_cross_group1_400.iloc[:,:-14].to_numpy() #remove sctx
@@ -692,3 +693,59 @@ plot_null_distributions(p_and_d_cge_400, rvals_cge_400, "plot_cge_group2_cross_4
 
 plot_hubs_vs_atrophy(p_and_d_cge_100, rvals_cge_100, meas_cge_100, "plot_cge_group2_cross_100")
 plot_hubs_vs_atrophy(p_and_d_cge_400, rvals_cge_400, meas_cge_400, "plot_cge_group2_cross_400")
+#%%
+#==============================================================================
+# PLOT SUSTAIN DATA 
+#==============================================================================
+output_folder1 = f"{dir}/output/may/cross_sustain_group1_results"
+output_folder2 = f"{dir}/output/may/cross_sustain_group2_results"
+os.makedirs(output_folder1, exist_ok=True)
+os.makedirs(output_folder2, exist_ok=True)
+
+###data susain 1 
+atrophy_cross_group1_100_fdr = pd.read_csv(f"{atrophycross_dir}/atrophy_baseline_SchaeferSubcortex114Parcels_group1_sustain_pfdr.csv")
+atrophy_cross_group1_100 = pd.read_csv(f"{atrophycross_dir}/atrophy_baseline_SchaeferSubcortex114Parcels_group1_sustain_cohend.csv")
+
+### data hydra 2 
+atrophy_cross_group2_100_fdr = pd.read_csv(f"{atrophycross_dir}/atrophy_baseline_SchaeferSubcortex114Parcels_group2_sustain_pfdr.csv")
+atrophy_cross_group2_100 = pd.read_csv(f"{atrophycross_dir}/atrophy_baseline_SchaeferSubcortex114Parcels_group2_sustain_cohend.csv")
+#%%
+
+# ################# ATROPHY CROSS HYDRA 1 ################# 
+atrophy1_d100_ctx = atrophy_cross_group1_100.iloc[:,:-14].to_numpy() #remove sctx
+atrophy1_d100_sctx = atrophy_cross_group1_100.iloc[:,-14:].to_numpy().T.squeeze()  #remove cortical 
+
+# ################# ATROPHY CROSS HYDRA 2 ################# 
+atrophy2_d100_ctx = atrophy_cross_group2_100.iloc[:,:-14].to_numpy() #remove sctx
+atrophy2_d100_sctx = atrophy_cross_group2_100.iloc[:,-14:].to_numpy().T.squeeze()  #remove cortical 
+
+#%%
+# ################# ATROPHY CROSS HYDRA 1 ################# 
+plot_cortical_atrophy(atrophy1_d100_ctx, "schaefer_100_fsa5", output_folder1, "atrophy_cross_group1_100_ctx_map", color_range=(-0.8,0.8), cmap="RdBu_r")
+plot_subcortical_atrophy(atrophy1_d100_sctx, output_folder1, "atrophy_cross_group1_100_sctx_map", color_range=(-0.8, 0.8), cmap="RdBu_r")
+
+# ################# ATROPHY CROSS HYDRA 2 ################# 
+plot_cortical_atrophy(atrophy2_d100_ctx, "schaefer_100_fsa5", output_folder2, "atrophy_cross_group2_100_ctx_map", color_range=(-0.8,0.8), cmap="RdBu_r")
+plot_subcortical_atrophy(atrophy2_d100_sctx, output_folder2, "atrophy_cross_group2_100_sctx_map", color_range=(-0.8, 0.8), cmap="RdBu_r")
+
+#%%
+
+# ################# FDR HYDRA 1 ################# 
+atrophy1_pfdr100_ctx = atrophy_cross_group1_100_fdr.iloc[:,:-14].to_numpy() #remove sctx
+atrophy1_pfdr100_sctx = atrophy_cross_group1_100_fdr.iloc[:,-14:].to_numpy().T.squeeze()  #remove cortical 
+
+log_atrophy1_pfdr100_ctx = -np.log(atrophy1_pfdr100_ctx)
+log_atrophy1_pfdr100_sctx = -np.log(atrophy1_pfdr100_sctx)
+
+plot_cortical_atrophy(log_atrophy1_pfdr100_ctx, "schaefer_100_fsa5", output_folder1, "atrophy_cross_group1_100_ctx_pfdr_map", color_range=(1.3,40), cmap="Reds")
+plot_subcortical_atrophy(log_atrophy1_pfdr100_sctx, output_folder1, "atrophy_cross_group1_100_sctx_pfdr_map", color_range=(1.3,40), cmap="Reds")
+
+# ################# FDR HYDRA 2 ################# 
+atrophy2_pfdr100_ctx = atrophy_cross_group2_100_fdr.iloc[:,:-14].to_numpy() #remove sctx
+atrophy2_pfdr100_sctx = atrophy_cross_group2_100_fdr.iloc[:,-14:].to_numpy().T.squeeze()  #remove cortical 
+
+log_atrophy2_pfdr100_ctx = -np.log(atrophy2_pfdr100_ctx)
+log_atrophy2_pfdr100_sctx = -np.log(atrophy2_pfdr100_sctx)
+
+plot_cortical_atrophy(log_atrophy2_pfdr100_ctx, "schaefer_100_fsa5", output_folder2, "atrophy_cross_group2_100_ctx_pfdr_map", color_range=(1.3,40), cmap="Reds")
+plot_subcortical_atrophy(log_atrophy2_pfdr100_sctx, output_folder2, "atrophy_cross_group2_100_sctx_pfdr_map", color_range=(1.3,40), cmap="Reds")

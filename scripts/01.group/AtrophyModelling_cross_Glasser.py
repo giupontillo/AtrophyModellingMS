@@ -1,0 +1,563 @@
+#!/data/anw/knw-work/g.pontillo/predictive_modelling/python-env/atrophymodelling/bin/python
+
+#authors: m.barrantescepas@amsterdamumc.nl
+#updates: 22 Jan 2024
+
+#%%
+
+import os 
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from enigmatoolbox.datasets import load_sc, load_fc
+from enigmatoolbox.utils.parcellation import parcel_to_surface
+from enigmatoolbox.plotting import plot_cortical
+from enigmatoolbox.plotting import plot_subcortical
+from enigmatoolbox.permutation_testing import spin_test#, shuf_test
+#%%
+#==============================================================================
+# FUNCTIONS 
+#==============================================================================
+
+def shuf_test_1(map1, map2, n_rot=10000, type='pearson', null_dist=False):
+    """Shuf permuation (author: @saratheriver)
+
+    Parameters
+    ----------
+    map1 : narray, ndarray, or pandas.Series
+        One of two map to be correlated
+    map2 : narray, ndarray, or pandas.Series
+        The other map to be correlated
+    n_rot : int, optional
+        Number of shuffles. Default is 1000.
+    type : string, optional
+        Correlation type {'pearson', 'spearman'}. Default is 'pearson'.
+    null_dist : bool, optional
+        Output null correlations. Default is False.
+
+    Returns
+    -------
+    p_shuf : float
+        Permutation p-value
+    r_dist : 1D ndarray
+        Null correlations, shape = (n_rot*2,). Only if ``null_dist is True``.
+    """
+    r = 0  # count successful (r) iterations unsuccessful (c) iterations
+    c = 0  # count unsuccessful (c) iterations
+    nroi = map1.shape[0]  # number of regions
+
+    # generate random permutations
+    perm_id = np.zeros((nroi, n_rot))
+    while (r < n_rot):
+        rot_lr_sort = np.random.permutation(nroi)
+
+        # verify that permutation does not map to itself
+        if np.all(rot_lr_sort == range(nroi)) is not True:
+            perm_id[:, r] = rot_lr_sort
+            r = r + 1
+        elif np.all(rot_lr_sort == range(nroi)) is True:
+            c = c + 1
+            print('map to itself n.' + str(c))
+
+        # track progress
+        if np.mod(r, 100) == 0:
+            print('permutation ' + str(r) + ' of ' + str(n_rot))
+
+    # empirical correlation
+    #rho_emp = pd.Series(map1).corr(pd.Series(map2), method=type)
+    rho_emp =  np.corrcoef(map1, map2)[0,1]  
+
+    # permutation of measures
+    x_perm = np.empty((0, nroi))
+    y_perm = np.empty((0, nroi))
+    for rr in range(n_rot):
+        x_perm2 = []
+        y_perm2 = []
+        for ii in range(nroi):
+            x_perm2 = np.append(x_perm2, map1[int(perm_id[ii, rr])])
+            y_perm2 = np.append(y_perm2, map2[int(perm_id[ii, rr])])
+        x_perm = np.vstack((x_perm, x_perm2))
+        y_perm = np.vstack((y_perm, y_perm2))
+
+    x_perm = np.transpose(x_perm)
+    y_perm = np.transpose(y_perm)
+
+    # correlation to unpermuted measures
+    rho_null_xy = []
+    rho_null_yx = []
+    for rr in range(n_rot):
+        #rho_null_xy = np.append(rho_null_xy, pd.Series(x_perm[:, rr]).corr(map2, method=type))
+        #rho_null_yx = np.append(rho_null_yx, pd.Series(map1).corr(pd.Series(y_perm[:, rr]), method=type))
+        rho_null_xy = np.append(rho_null_xy, np.corrcoef(x_perm[:, rr], map2)[0,1])
+        rho_null_yx = np.append(rho_null_yx, np.corrcoef(map1, y_perm[:, rr])[0,1])
+
+    # p-value definition depends on the sign of the empirical correlation
+    if rho_emp >= 0:
+        p_perm_xy = np.sum((rho_null_xy > rho_emp).astype(int)) / n_rot
+        p_perm_yx = np.sum((rho_null_yx > rho_emp).astype(int)) / n_rot
+    else:
+        p_perm_xy = np.sum((rho_null_xy < rho_emp).astype(int)) / n_rot
+        p_perm_yx = np.sum((rho_null_yx < rho_emp).astype(int)) / n_rot
+
+    # average p-values
+    p_shuf = (p_perm_xy + p_perm_yx) / 2
+
+    # null distribution
+    r_dist = np.append(rho_null_xy, rho_null_yx)
+
+
+    if null_dist is True:
+        return p_shuf, r_dist
+    elif null_dist is not True:
+        return p_shuf
+
+def load_csv_to_numpy(file_mapping, base_path):
+    "reads multiple csv files into numpy arrays"
+    arrays = {}
+    for key, filename in file_mapping.items():
+        arrays[key] = pd.read_csv(f"{base_path}/{filename}", header=None).to_numpy()
+    return arrays
+
+def compute_dc(fc_ctx, sc_ctx, fc_sctx, sc_sctx): 
+    "computes degree centrality for fmri & dmri"
+    fc_ctx_dc = np.sum(fc_ctx, axis = 0)
+    sc_ctx_dc = np.sum(sc_ctx, axis = 0)
+    fc_sctx_dc = np.sum(fc_sctx, axis =1)
+    sc_sctx_dc = np.sum(sc_sctx, axis =1)
+    
+    return fc_ctx_dc, sc_ctx_dc, fc_sctx_dc, sc_sctx_dc
+
+def plot_cortical_atrophy(atrophy, atlas, output_folder, filename, color_range=(0,20), cmap="RdBu_r"):
+    #atrophy_ctx = atrophy.iloc[:,:-14] #remove subcortical 
+    #atrophy_ctx.to_numpy()   
+    atrophy_surf = parcel_to_surface(atrophy, atlas) 
+    plot_cortical(array_name=atrophy_surf, surface_name="fsa5", size=(2000,1500), 
+                  cmap=cmap, color_bar=True, color_range=color_range, 
+                  #label_text={'left': ['left']},
+                  screenshot=True, transparent_bg=False, 
+                  filename=f"{output_folder}/{filename}.png")
+    
+def plot_subcortical_atrophy(atrophy, output_folder, filename, color_range=(0,10), cmap="RdBu_r"):
+    #atrophy_sctx = atrophy.iloc[:,-14:] #remove cortical 
+    #atrophy_sctx = atrophy_sctx.to_numpy().T.squeeze()     
+    plot_subcortical(array_name=atrophy, ventricles=False, 
+                     size=(2000,1500), cmap=cmap, color_bar=True, color_range=color_range, 
+                     screenshot=True, transparent_bg=False,
+                     filename=f"{output_folder}/{filename}.png")
+    
+def nodal_stress(fc_ctx_dc, fc_sctx_dc, sc_ctx_dc, sc_sctx_dc, atrophy, parcellation): 
+    " performs spatial correlation between funtional/structural hubs and atrophy z-scores "
+    
+    ################# spatial correlation ################# 
+    atrophy_ctx = atrophy.iloc[:,:-14].reset_index(drop=True).squeeze()
+    atrophy_sctx = atrophy.iloc[:,-14:].reset_index(drop=True).squeeze()
+    
+    fc_ctx_r = np.corrcoef(fc_ctx_dc, atrophy_ctx)[0,1]  
+    fc_sctx_r = np.corrcoef(fc_sctx_dc, atrophy_sctx)[0,1]  
+    sc_ctx_r = np.corrcoef(sc_ctx_dc, atrophy_ctx)[0,1]  
+    sc_sctx_r = np.corrcoef(sc_sctx_dc, atrophy_sctx)[0,1]  
+
+    #store correlation coefficients 
+    rvals = {'functional cortico-cortical degree centrality': fc_ctx_r, 
+             'functional subcortico-cortical degree centrality': fc_sctx_r,
+             'structural cortico-cortical degree centrality': sc_ctx_r, 
+             'structural subcortico-cortical degree centrality': sc_sctx_r}
+    
+    ################# premutation testing ################# 
+    fc_ctx_p, fc_ctx_d = spin_test(fc_ctx_dc, atrophy_ctx, 
+                                   surface_name='fsa5', parcellation_name=parcellation,
+                                   type='pearson', n_rot=10000, null_dist=True)
+    sc_ctx_p, sc_ctx_d = spin_test(sc_ctx_dc, atrophy_ctx, 
+                                   surface_name='fsa5', parcellation_name=parcellation,
+                                   type='pearson', n_rot=10000, null_dist=True)
+       
+    # Shuf permutation testing for two subcortical maps
+    fc_sctx_p, fc_sctx_d = shuf_test_1(fc_sctx_dc, atrophy_sctx, n_rot=10000,
+                                     type='pearson', null_dist=True)
+    sc_sctx_p, sc_sctx_d = shuf_test_1(sc_sctx_dc, atrophy_sctx, n_rot=10000,
+                                     type='pearson', null_dist=True)
+
+    # Store p-values and null distributions
+    p_and_d = {'functional cortico-cortical degree centrality': [fc_ctx_p, fc_ctx_d], 
+               'functional subcortico-cortical degree centrality': [fc_sctx_p, fc_sctx_d],
+               'structural cortico-cortical degree centrality': [sc_ctx_p, sc_ctx_d], 
+               'structural subcortico-cortical degree centrality': [sc_sctx_p, sc_sctx_d]}
+    
+    # Store meas
+    meas = {('functional cortico-cortical degree centrality', "cortical atrophy (cohen's d)"): [fc_ctx_dc, atrophy_ctx],
+            ('functional subcortico-cortical degree centrality', "subcortical atrophy (cohen's d)"): [fc_sctx_dc, atrophy_sctx],
+            ('structural cortico-cortical degree centrality', "cortical atrophy (cohen's d)"): [sc_ctx_dc, atrophy_ctx],
+            ('structural subcortico-cortical degree centrality', "subcortical atrophy (cohen's d)"): [sc_sctx_dc, atrophy_sctx]}
+    
+    return rvals, p_and_d, meas
+
+def neighbour_atrophy(fc_ctx_ngh, fc_sctx_ngh, sc_ctx_ngh, sc_sctx_ngh, atrophy, parcellation): 
+    """
+    performs spatial correlation between atrophy z-scores and neighbour atrophy 
+    weighted by funtional/structural connection strenght  
+    """
+    
+    ################# spatial correlation ################# 
+    atrophy_ctx = atrophy.iloc[:,:-14].reset_index(drop=True).squeeze()
+    atrophy_sctx = atrophy.iloc[:,-14:].reset_index(drop=True).squeeze()
+    
+    fc_ctx_r = np.corrcoef(fc_ctx_ngh, atrophy_ctx)[0,1]  
+    fc_sctx_r = np.corrcoef(fc_sctx_ngh, atrophy_sctx)[0,1]  
+    sc_ctx_r = np.corrcoef(sc_ctx_ngh, atrophy_ctx)[0,1]  
+    sc_sctx_r = np.corrcoef(sc_sctx_ngh, atrophy_sctx)[0,1]  
+
+    #store correlation coefficients 
+    rvals = {'functional cortico-cortical neighbour atrophy': fc_ctx_r, 
+             'functional subcortico-cortical neighbour atrophy': fc_sctx_r,
+             'structural cortico-cortical neighbour atrophy': sc_ctx_r, 
+             'structural subcortico-cortical neighbour atrophy': sc_sctx_r}
+    
+    ################# premutation testing ################# 
+    fc_ctx_p, fc_ctx_d = spin_test(fc_ctx_ngh, atrophy_ctx, 
+                                   surface_name='fsa5', parcellation_name=parcellation,
+                                   type='pearson', n_rot=10000, null_dist=True)
+    sc_ctx_p, sc_ctx_d = spin_test(sc_ctx_ngh, atrophy_ctx, 
+                                   surface_name='fsa5', parcellation_name=parcellation,
+                                   type='pearson', n_rot=10000, null_dist=True)
+       
+    # Shuf permutation testing for two subcortical maps
+    fc_sctx_p, fc_sctx_d = shuf_test_1(fc_sctx_ngh, atrophy_sctx, n_rot=10000,
+                                     type='pearson', null_dist=True)
+    sc_sctx_p, sc_sctx_d = shuf_test_1(sc_sctx_ngh, atrophy_sctx, n_rot=10000,
+                                     type='pearson', null_dist=True)
+
+    # Store p-values and null distributions
+    p_and_d = {'functional cortico-cortical neighbour atrophy': [fc_ctx_p, fc_ctx_d], 
+               'functional subcortico-cortical neighbour atrophy': [fc_sctx_p, fc_sctx_d],
+               'structural cortico-cortical neighbour atrophy': [sc_ctx_p, sc_ctx_d], 
+               'structural subcortico-cortical neighbour atrophy': [sc_sctx_p, sc_sctx_d]}
+    
+    meas = {('functional cortico-cortical neighbour atrophy', "cortical atrophy (cohen's d)"): [fc_ctx_ngh, atrophy_ctx],
+            ('functional subcortico-cortical neighbour atrophy', "subcortical atrophy (cohen's d)"): [fc_sctx_ngh, atrophy_sctx],
+            ('structural cortico-cortical neighbour atrophy', "cortical atrophy (cohen's d)"): [sc_ctx_ngh, atrophy_ctx],
+            ('structural subcortico-cortical neighbour atrophy', "subcortical atrophy (cohen's d)"): [sc_sctx_ngh, atrophy_sctx]}
+    
+    return rvals, p_and_d, meas
+
+def axonal_disc(sc_ctx_dc, sc_sctx_dc, atrophy, parcellation): 
+    " performs spatial correlation between funtional/structural hubs and atrophy z-scores "
+    
+    ################# spatial correlation ################# 
+    atrophy_ctx = atrophy.iloc[:,:-14].reset_index(drop=True).squeeze()
+    atrophy_sctx = atrophy.iloc[:,-14:].reset_index(drop=True).squeeze()
+    
+    sc_ctx_r = np.corrcoef(sc_ctx_dc, atrophy_ctx)[0,1]  
+    sc_sctx_r = np.corrcoef(sc_sctx_dc, atrophy_sctx)[0,1]  
+
+    #store correlation coefficients 
+    rvals = {'structural cortico-cortical disconnection': sc_ctx_r, 
+             'structural subcortico-cortical disconnection': sc_sctx_r}
+
+    ################# premutation testing ################# 
+    sc_ctx_p, sc_ctx_d = spin_test(sc_ctx_dc, atrophy_ctx, 
+                                   surface_name='fsa5', parcellation_name=parcellation,
+                                   type='pearson', n_rot=10000, null_dist=True)
+       
+    # Shuf permutation testing for two subcortical maps
+    sc_sctx_p, sc_sctx_d  = shuf_test_1(sc_sctx_dc, atrophy_sctx, n_rot=10000,
+                                     type='pearson', null_dist=True)
+
+    # Store p-values and null distributions
+    p_and_d = {'structural cortico-cortical disconnection': [sc_ctx_p, sc_ctx_d], 
+               'structural subcortico-cortical disconnection': [sc_sctx_p, sc_sctx_d]}
+    
+    meas = {('structural cortico-cortical disconnection', "cortical atrophy (cohen's d)"): [sc_ctx_dc, atrophy_ctx],
+           ('structural subcortico-cortical disconnection', "subcortical atrophy (cohen's d)"): [sc_sctx_dc, atrophy_sctx]}
+    
+    
+    return rvals, p_and_d, meas
+
+def transcriptomic_vulnerablity(cge_ctx, cge_sctx, atrophy, parcellation): 
+    """
+    performs spatial correlation between atrophy z-scores and neighbour atrophy 
+    weighted by funtional/structural connection strenght  
+    """
+    
+    ################# spatial correlation ################# 
+    atrophy_ctx = atrophy.iloc[:,:-14].reset_index(drop=True).squeeze()
+    atrophy_sctx = atrophy.iloc[:,-14:].reset_index(drop=True).squeeze()
+    
+    cge_ctx_r = np.corrcoef(cge_ctx, atrophy_ctx)[0,1]  
+    cge_sctx_r = np.corrcoef(cge_sctx, atrophy_sctx)[0,1]   
+
+    #store correlation coefficients 
+    rvals = {'cortico-cortical transcriptomic neighbour atrophy': cge_ctx_r, 
+             'subcortico-cortical transcriptomic neighbour atrophy': cge_sctx_r}
+    
+    ################# premutation testing ################# 
+    fc_ctx_p, fc_ctx_d = spin_test(cge_ctx, atrophy_ctx, 
+                                   surface_name='fsa5', parcellation_name=parcellation,
+                                   type='pearson', n_rot=10000, null_dist=True)
+       
+    # Shuf permutation testing for two subcortical maps
+    fc_sctx_p, fc_sctx_d = shuf_test_1(cge_sctx, atrophy_sctx, n_rot=10000,
+                                     type='pearson', null_dist=True)
+
+    # Store p-values and null distributions
+    p_and_d = {'cortico-cortical transcriptomic neighbour atrophy': [fc_ctx_p, fc_ctx_d], 
+               'subcortico-cortical transcriptomic neighbour atrophy': [fc_sctx_p, fc_sctx_d]}
+    
+    meas = {('cortico-cortical transcriptomic neighbour atrophy', "cortical atrophy (cohen's d)"): [cge_ctx, atrophy_ctx],
+            ('subcortico-cortical transcriptomic neighbour atrophy', "subcortical atrophy (cohen's d)"): [cge_sctx, atrophy_sctx]}
+    
+    return rvals, p_and_d, meas
+
+def plot_null_distributions(p_and_d, rvals, filename): 
+    fig, axs = plt.subplots(1, 4, figsize=(15, 3))
+    
+    for k, (fn, dd) in enumerate(p_and_d.items()):
+        # Define plot colors
+        if k <= 1:
+            col = '#A8221C'     # red for functional hubs
+        else:
+            col = '#324F7D'     # blue for structural hubs
+    
+        # Plot null distributions
+        axs[k].hist(dd[1], bins=50, density=True, color=col, edgecolor='white', lw=0.5)
+        axs[k].axvline(rvals[fn], lw=1.5, ls='--', color='k', dashes=(2, 3),
+                       label='$r$={:.2f}'.format(rvals[fn]) + '\n$p$={:.3f}'.format(dd[0]))
+        axs[k].set_xlabel('Null correlations \n ({})'.format(fn))
+        axs[k].set_ylabel('Density')
+        axs[k].spines['top'].set_visible(False)
+        axs[k].spines['right'].set_visible(False)
+        axs[k].legend(loc=1, frameon=False)
+    
+    fig.tight_layout()
+    fig.savefig(f"{output_folder}/{filename}.png", dpi=300, bbox_inches='tight')
+    plt.show()
+
+def plot_hubs_vs_atrophy(p_and_d, rvals, meas, filename):
+    fig, axs = plt.subplots(1, 4, figsize=(17, 4))
+    
+    for k, (fn, dd) in enumerate(meas.items()):
+        # Define scatter colors
+        if k <= 1:
+            col = '#A8221C'
+        else:
+            col = '#324F7D'
+    
+        # Plot relationships between hubs and atrophy
+        axs[k].scatter(meas[fn][0], meas[fn][1], color=col,
+                       label='$r$={:.2f}'.format(rvals[fn[0]]) + '\n$p$={:.3f}'.format(p_and_d[fn[0]][0]))
+        m, b = np.polyfit(meas[fn][0], meas[fn][1], 1)
+        axs[k].plot(meas[fn][0], m * meas[fn][0] + b, color=col)
+        axs[k].set_ylim((-1, 1))
+        axs[k].set_xlabel('{}'.format(fn[0].capitalize()))
+        axs[k].set_ylabel('{}'.format(fn[1].capitalize()))
+        axs[k].spines['top'].set_visible(False)
+        axs[k].spines['right'].set_visible(False)
+        axs[k].legend(loc=1, frameon=False, markerscale=0)
+    
+    fig.tight_layout()
+    fig.savefig(f"{output_folder}/{filename}.png", dpi=300, bbox_inches='tight')
+    plt.show()
+    
+#%%
+#==============================================================================
+# IMPORT DATA 
+#==============================================================================
+
+# ################# NORMATIVE DATA HUMAN CONNECTOME PROJECT ################# 
+sc_ctx_gla, sc_ctx_labels_gla, sc_sctx_gla, sc_sctx_labels_gla = load_sc(parcellation="glasser_360") 
+fc_ctx_gla, fc_ctx_labels_gla, fc_sctx_gla, fc_sctx_labels_gla = load_fc(parcellation="glasser_360") 
+sc_sctx_gla = sc_sctx_gla[:,:-14]
+
+#normative enigma data
+fc_ctx_dc_gla, sc_ctx_dc_gla, fc_sctx_dc_gla, sc_sctx_dc_gla = compute_dc(fc_ctx_gla, sc_ctx_gla, fc_sctx_gla, sc_sctx_gla)
+#%%
+
+# ################# ATROPHY CROSS DATA FROM AMSTERDAM ################# 
+dir = "/data/anw/knw-work/g.pontillo/predictive_modelling/code/stats/AtrophyModelling"
+atrophycross_dir = f'{dir}/data/atrophy_cross'
+
+atrophy_cross_group_gla_fdr = pd.read_csv(f"{atrophycross_dir}/atrophy_baseline_GlasserSubcortex374Parcels_group_pfdr.csv")
+atrophy_cross_group_gla = pd.read_csv(f"{atrophycross_dir}/atrophy_baseline_GlasserSubcortex374Parcels_group_cohend.csv")
+#%%
+
+mean_val = atrophy_cross_group_gla.mean(axis=1).iloc[0]
+std_val = atrophy_cross_group_gla.std(axis=1, ddof=1).iloc[0] 
+#%%
+# ################# NEIGHBOUR DATA FROM AMSTERDAM ################# 
+neighdir = f'{dir}/data/neighbourhood_atrophy'
+
+neighcross_group_gla_fc_ctx = pd.read_csv(f"{neighdir}/neighbourhood_atrophy_cross_GlasserSubcortex374Parcels_group_fc_ctx.csv")
+neighcross_group_gla_fc_sctx = pd.read_csv(f"{neighdir}/neighbourhood_atrophy_cross_GlasserSubcortex374Parcels_group_fc_sctx.csv")
+neighcross_group_gla_sc_ctx = pd.read_csv(f"{neighdir}/neighbourhood_atrophy_cross_GlasserSubcortex374Parcels_group_sc_ctx.csv")
+neighcross_group_gla_sc_sctx = pd.read_csv(f"{neighdir}/neighbourhood_atrophy_cross_GlasserSubcortex374Parcels_group_sc_sctx.csv")
+
+
+# ################# NEIGHBOUR DATA WEIGHTED BY EUCLIDEAN DISTANCE #################
+
+ecd_group_ctx = pd.read_csv(f"{neighdir}/neighbourhood_atrophy_cross_GlasserSubcortex374Parcels_group_ecd_ctx.csv")
+ecd_group_sctx = pd.read_csv(f"{neighdir}/neighbourhood_atrophy_cross_GlasserSubcortex374Parcels_group_ecd_sctx.csv")
+
+#%%
+# ################# DISCONNECTOME DATA FROM AMSTERDAM ################# 
+discdir = f'{dir}/data/disc'
+
+disc_group_gla_ctx = pd.read_csv(f"{discdir}/disc_GlasserSubcortex374Parcels_group_ctx.csv", header=None)
+disc_group_gla_sctx = pd.read_csv(f"{discdir}/disc_GlasserSubcortex374Parcels_group_sctx.csv", header=None)
+
+#%%
+# ################# NEIGHBOUR DATA WEIGHTED BY GENE #################
+
+cge_group_gla_ctx = pd.read_csv(f"{neighdir}/neighbourhood_atrophy_cross_GlasserSubcortex374Parcels_group_cge_ctx.csv")
+cge_group_gla_sctx = pd.read_csv(f"{neighdir}/neighbourhood_atrophy_cross_GlasserSubcortex374Parcels_group_cge_sctx.csv")
+
+#%%
+#==============================================================================
+# PLOT DATA 
+#==============================================================================
+output_folder = f"{dir}/output/may/cross_group_results_glasser"
+os.makedirs(output_folder, exist_ok=True)
+
+# ################# ATROPHY CROSS DATA FROM AMSTERDAM ################# 
+atrophy_dgla_ctx = atrophy_cross_group_gla.iloc[:,:-14].to_numpy() #remove sctx
+atrophy_dgla_sctx = atrophy_cross_group_gla.iloc[:,-14:].to_numpy().T.squeeze()  #remove cortical 
+
+#%%
+plot_cortical_atrophy(atrophy_dgla_ctx, "glasser_360_fsa5", output_folder, "atrophy_cross_group_gla_ctx_map", color_range=(-0.8,0.8), cmap="RdBu_r")
+plot_subcortical_atrophy(atrophy_dgla_sctx, output_folder, "atrophy_cross_group_gla_sctx_map", color_range=(-0.8, 0.8), cmap="RdBu_r")
+
+#%%
+
+# ################# ATROPHY CROSS DATA FROM AMSTERDAM ################# 
+atrophy_pfdrgla_ctx = atrophy_cross_group_gla_fdr.iloc[:,:-14].to_numpy() #remove sctx
+atrophy_pfdrgla_sctx = atrophy_cross_group_gla_fdr.iloc[:,-14:].to_numpy().T.squeeze()  #remove cortical 
+
+log_atrophy_pfdrgla_ctx = -np.log(atrophy_pfdrgla_ctx)
+log_atrophy_pfdrgla_sctx = -np.log(atrophy_pfdrgla_sctx)
+
+plot_cortical_atrophy(log_atrophy_pfdrgla_ctx, "glasser_360_fsa5", output_folder, "atrophy_cross_group_gla_ctx_pfdr_map", color_range=(1.3,20), cmap="Reds")
+plot_subcortical_atrophy(log_atrophy_pfdrgla_sctx, output_folder, "atrophy_cross_group_gla_sctx_pfdr_map", color_range=(1.3,20), cmap="Reds")
+
+#%%
+# ################# NORMATIVE DATA HUMAN CONNECTOME PROJECT ################# 
+
+plot_cortical_atrophy(fc_ctx_dc_gla, "glasser_360_fsa5", output_folder, "fc_ctx_dc_gla_cortical_map", color_range=(-40,40), cmap="RdBu_r")
+plot_cortical_atrophy(sc_ctx_dc_gla, "glasser_360_fsa5", output_folder, "sc_ctx_dc_gla_cortical_map", color_range=(-340,340), cmap="RdBu")
+
+plot_subcortical_atrophy(fc_sctx_dc_gla, output_folder, "fc_sctx_dc_gla_subcortical_map", color_range=(-20,20), cmap="RdBu_r")
+plot_subcortical_atrophy(sc_sctx_dc_gla, output_folder, "sc_sctx_dc_gla_subcortical_map", color_range=(-410,410), cmap="RdBu")
+
+#%%
+# ################# NEIGHBOURHOOD DATA ################# 
+neighcross_group_gla_fc_ctx=neighcross_group_gla_fc_ctx.T.squeeze().astype(np.float64)
+neighcross_group_gla_sc_ctx=neighcross_group_gla_sc_ctx.T.squeeze().astype(np.float64)
+neighcross_group_gla_fc_sctx=neighcross_group_gla_fc_sctx.T.squeeze().astype(np.float64)
+neighcross_group_gla_sc_sctx=neighcross_group_gla_sc_sctx.T.squeeze().astype(np.float64)
+
+
+#%%
+plot_cortical_atrophy(neighcross_group_gla_fc_ctx, "glasser_360_fsa5", output_folder, "neighcross_group_gla_fc_ctx_map", color_range=(-0.2,0.2), cmap="RdBu_r")
+plot_cortical_atrophy(neighcross_group_gla_sc_ctx, "glasser_360_fsa5", output_folder, "neighcross_group_gla_sc_ctx_map", color_range=(-4,4), cmap="RdBu")
+
+
+plot_subcortical_atrophy(neighcross_group_gla_fc_sctx, output_folder, "neighcross_group_gla_fc_sctx_map", color_range=(-0.1,0.1), cmap="RdBu_r")
+plot_subcortical_atrophy(neighcross_group_gla_sc_sctx, output_folder, "neighcross_group_gla_sc_sctx_map", color_range=(-3,3), cmap="RdBu")
+
+#%%
+# ################# DISCONNECTOME DATA #################
+
+disc_ctx_dc_gla, disc_ctx_dc_400, disc_sctx_dc_gla, disc_sctx_dc_400 = compute_dc(disc_group_gla_ctx, disc_group_gla_ctx, disc_group_gla_sctx, disc_group_gla_sctx)
+
+plot_cortical_atrophy(disc_ctx_dc_gla, "glasser_360_fsa5", output_folder, "disc_group_gla_ctx_map", color_range=(0,1600), cmap="Reds")
+plot_subcortical_atrophy(disc_sctx_dc_gla, output_folder, "disc_group_gla_sctx_map", color_range=(0,1200), cmap="Reds")
+
+#%%
+
+# ################# ALTERNATIVE DISCONNECTOME DATA #################
+# parcel_group_100_ctx = pd.read_csv(f"{discdir}/parcel_disc_SchaeferSubcortex114Parcels_group_ctx.csv", header=None)
+# parcel_group_100_sctx = pd.read_csv(f"{discdir}/parcel_disc_SchaeferSubcortex114Parcels_group_sctx.csv", header=None)
+
+
+# plot_cortical_atrophy(parcel_group_100_ctx.squeeze(), "glasser_360_fsa5", output_folder, "parcel_group_100_ctx_map", color_range=(0,0.3), cmap="Reds")
+# plot_subcortical_atrophy(parcel_group_100_sctx.squeeze(), output_folder, "parcel_group_100_sctx_map", color_range=(0,0.3), cmap="Reds")
+#%%
+
+# ################# TRANSCRIPTOMIC DATA #################
+
+cge_group_gla_ctx.fillna(0, inplace=True) 
+cge_group_gla_sctx.fillna(0, inplace=True) 
+
+cge_group_gla_ctx=cge_group_gla_ctx.T.squeeze().astype(np.float64)
+cge_group_gla_sctx=cge_group_gla_sctx.T.squeeze().astype(np.float64)
+
+plot_cortical_atrophy(cge_group_gla_ctx, "glasser_360_fsa5", output_folder, "cge_group_gla_ctx_map", color_range=(0,0.2), cmap="Reds")
+plot_subcortical_atrophy(cge_group_gla_sctx, output_folder, "cge_group_gla_sctx_map", color_range=(-0.2,0), cmap="Reds_r")
+
+#%%
+
+# ################# NEIGHBOUR DATA WEIGHTED BY EUCLIDEAN DISTANCE #################
+ecd_group_ctx=ecd_group_ctx.T.squeeze().astype(np.float64)
+ecd_group_sctx=ecd_group_sctx.T.squeeze().astype(np.float64)
+plot_cortical_atrophy(ecd_group_ctx, "glasser_360_fsa5", output_folder, "neighcross_group_gla_ecd_ctx_map", color_range=(-0.005,0.005), cmap="RdBu_r")
+plot_subcortical_atrophy(ecd_group_sctx, output_folder, "neighcross_group_gla_ecd_sctx_map", color_range=(-0.005,0.005), cmap="RdBu_r")
+#%%
+#==============================================================================
+# NODAL STRESS 
+#==============================================================================
+
+rvals_crossgroup_gla, p_and_d_crossgroup_gla, meas_crossgroup_gla = nodal_stress(fc_ctx_dc_gla, fc_sctx_dc_gla, sc_ctx_dc_gla, sc_sctx_dc_gla, atrophy_cross_group_gla, "glasser_360")
+    
+plot_null_distributions(p_and_d_crossgroup_gla, rvals_crossgroup_gla, "plot_nodalstress_group_cross_gla_null" )
+plot_hubs_vs_atrophy(p_and_d_crossgroup_gla, rvals_crossgroup_gla, meas_crossgroup_gla, "plot_nodalstress_group_cross_gla")
+
+#%%
+#==============================================================================
+# TRANSNEURONAL DEGENERATION (neighbour atrophy)
+#==============================================================================
+#neighcross_group_100_fc_ctx_dc,  neighcross_group_100_sc_ctx_dc, neighcross_group_100_fc_sctx_dc, neighcross_group_100_sc_sctx_dc = compute_dc(neighcross_group_100_fc_ctx,  neighcross_group_100_sc_ctx, neighcross_group_100_fc_sctx, neighcross_group_100_sc_sctx)
+
+rvals_neighcross_gla, p_and_d_neighcross_gla, meas_neighcross_gla = neighbour_atrophy(neighcross_group_gla_fc_ctx, neighcross_group_gla_fc_sctx, neighcross_group_gla_sc_ctx, neighcross_group_gla_sc_sctx, atrophy_cross_group_gla, "glasser_360")
+
+plot_null_distributions(p_and_d_neighcross_gla, rvals_neighcross_gla, "plot_neigh_group_cross_gla_null")
+
+plot_hubs_vs_atrophy(p_and_d_neighcross_gla, rvals_neighcross_gla, meas_neighcross_gla, "plot_neigh_group_cross_gla")
+
+#%%
+#==============================================================================
+# TRANSNEURONAL DEGENERATION (euclidean ddistance)
+#==============================================================================
+#neighcross_group_100_fc_ctx_dc,  neighcross_group_100_sc_ctx_dc, neighcross_group_100_fc_sctx_dc, neighcross_group_100_sc_sctx_dc = compute_dc(neighcross_group_100_fc_ctx,  neighcross_group_100_sc_ctx, neighcross_group_100_fc_sctx, neighcross_group_100_sc_sctx)
+
+rvals_ecd_gla, p_and_d_ecd_gla, meas_ecd_gla = neighbour_atrophy(ecd_group_ctx, ecd_group_sctx, ecd_group_ctx, ecd_group_sctx, atrophy_cross_group_gla, "glasser_360")
+
+plot_null_distributions(p_and_d_ecd_gla, rvals_ecd_gla, "plot_ecd_group_cross_gla_null")
+
+plot_hubs_vs_atrophy(p_and_d_ecd_gla, rvals_ecd_gla, meas_ecd_gla, "plot_ecd_group_cross_gla")
+
+#%%
+#==============================================================================
+# AXONAL TRANSECTION
+#==============================================================================
+
+rvals_disc_gla, p_and_d_disc_gla, meas_disc_gla  = axonal_disc(disc_ctx_dc_gla, disc_sctx_dc_gla, atrophy_cross_group_gla, "glasser_360")
+
+plot_null_distributions(p_and_d_disc_gla, rvals_disc_gla, "plot_disc_group_cross_gla_null")
+
+plot_hubs_vs_atrophy(p_and_d_disc_gla, rvals_disc_gla, meas_disc_gla, "plot_disc_group_cross_gla")
+
+#%%
+
+# rvals_parcel_100, p_and_d_parcel_100, meas_parcel_100  = axonal_disc(parcel_group_100_ctx.squeeze(), parcel_group_100_sctx.squeeze(), atrophy_cross_group_100, "schaefer_100")
+
+# plot_null_distributions(p_and_d_parcel_100, rvals_parcel_100, "plot_parcel_group_cross_100_null")
+
+# plot_hubs_vs_atrophy(p_and_d_parcel_100, rvals_parcel_100, meas_parcel_100, "plot_parcel_group_cross_100")
+
+#%%
+#==============================================================================
+# TRANSCRIPTOMIC VULNERABILITY
+#==============================================================================
+
+rvals_cge_gla, p_and_d_cge_gla, meas_cge_gla = transcriptomic_vulnerablity(cge_group_gla_ctx, cge_group_gla_sctx, atrophy_cross_group_gla, "glasser_360")
+
+plot_null_distributions(p_and_d_cge_gla, rvals_cge_gla, "plot_cge_group_cross_gla_null")
+
+plot_hubs_vs_atrophy(p_and_d_cge_gla, rvals_cge_gla, meas_cge_gla, "plot_cge_group_cross_gla")

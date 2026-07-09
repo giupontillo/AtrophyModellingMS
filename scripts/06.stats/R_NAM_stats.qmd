@@ -9,13 +9,12 @@ server: shiny
 knitr::opts_knit$set(root.dir = "/data/anw/knw-work/g.pontillo/predictive_modelling/code/stats/AtrophyModelling/data")
 packages <- c(  "dplyr", "tidyr", "purrr", "stringr", "lubridate",  # data manipulation
                 "stats", "rstatix", "coin",                         # statistics
-                "ggplot2", "patchwork", "gghalves",                 # plotting
+                "ggplot2", "patchwork", "gghalves",  "ggbeeswarm",           # plotting
                 "table1"                                            # summary tables
 )
 
 purrr::walk(packages, library, character.only = TRUE)
 ```
-
 
 ### Set path + functions 
 ```{r}
@@ -139,7 +138,7 @@ write.csv(df_long_prague_exclusion, "/data/anw/knw-work/g.pontillo/predictive_mo
 
 ```
 
-### Plot Euler number 
+### Figure S1. Plot Euler number 
 ```{r}
 df_euler <- df_long %>% select(mean_euler_bh) %>% filter(is.finite(mean_euler_bh))
 
@@ -168,7 +167,6 @@ euler_dist <- ggplot(df_euler, aes(x = mean_euler_bh)) +
 #Save image 
 ggsave("../scripts/figures/euler_distribution.png", plot = euler_dist, width = 10, height = 5, dpi = 300)  
 ```
-
 
 ### Table S3. demographics, clinical and MRI of subgroups
 ```{r}
@@ -220,9 +218,61 @@ perm2_bpf
 perm_clin
 ```
 
+### Table S4. demographics, clinical and MRI of sustain
+```{r}
+sustain <- read.csv("/data/anw/knw-work/g.pontillo/predictive_modelling/code/stats/AtrophyModelling/output/SuStaIn/MS_atrophy_results-number_of_subtypes_2_final.csv", header=TRUE)
+
+df_rvals_sustain <- sustain %>%
+  select(id, ml_subtype) %>%
+  mutate(ml_subtype = ml_subtype + 1) %>%
+  left_join(df_rvals, by = "id")
+
+# check democlinical diff between ml_subtype (sustain group)
+df_clean_sustain <- df_rvals_sustain[!duplicated(df_rvals_sustain$id), c("id", "ml_subtype")]
+df_merged_sustain <- merge(df_cross, df_clean_sustain, by = "id", all = TRUE)
+df_merged_sustain$BPF <- df_merged_sustain$brain_seg_not_vent / df_merged_sustain$estimated_total_intra_cranial_vol
+df_merged_sustain <- df_merged_sustain[!is.na(df_merged_sustain$ml_subtype), ]
+df_merged_sustain$ml_subtype <- factor(df_merged_sustain$ml_subtype)
+df_merged_sustain$dmt_bin <- factor(df_merged_sustain$dmt_bin)
+
+table4_sustain <- table1(~ sex + age + disease_duration + edss + clinical_phenotype + dmt_bin + tlv + BPF | ml_subtype, data = df_merged_sustain, render.continuous = my.render.cont)
+table4_sustain
+
+# test group difference demographic variables
+perm_sustain_age  <- oneway_test(age ~ ml_subtype, data = df_merged_sustain, distribution = approximate(nresample = 10000))
+perm_sustain_sex  <- independence_test(sex ~ ml_subtype, data = df_merged_sustain, distribution = approximate(nresample = 10000))
+perm_sustain_dd   <- oneway_test(disease_duration ~ ml_subtype, data = df_merged_sustain, distribution = approximate(nresample = 10000))
+perm_sustain_edss <- oneway_test(edss ~ ml_subtype, data = df_merged_sustain, distribution = approximate(nresample = 10000))
+perm_sustain_dmt  <- independence_test(dmt_bin ~ ml_subtype, data = df_merged_sustain, distribution = approximate(nresample = 10000))
+perm_sustain_tlv  <- oneway_test(tlv ~ ml_subtype, data = df_merged_sustain, distribution = approximate(nresample = 10000))
+perm_sustain_bpf  <- oneway_test(BPF ~ ml_subtype, data = df_merged_sustain, distribution = approximate(nresample = 10000))
+perm_sustain_clin <- independence_test(clinical_phenotype ~ ml_subtype, data = df_merged_sustain, distribution = approximate(nresample = 10000))
+
+# chi-square tests
+tab_sustain_sex  <- table(df_merged_sustain$sex, df_merged_sustain$ml_subtype)
+tab_sustain_dmt  <- table(df_merged_sustain$dmt_bin, df_merged_sustain$ml_subtype)
+df_sustain_noHC  <- subset(df_merged_sustain, clinical_phenotype != "HC")
+df_sustain_noHC$clinical_phenotype <- droplevels(df_sustain_noHC$clinical_phenotype)
+tab_sustain_clin <- table(df_sustain_noHC$clinical_phenotype, df_sustain_noHC$ml_subtype)
+
+chisq.test(tab_sustain_sex)
+chisq.test(tab_sustain_dmt)
+chisq.test(tab_sustain_clin)
+
+# print results
+perm_sustain_age
+perm_sustain_sex
+perm_sustain_dd
+perm_sustain_edss
+perm_sustain_dmt
+perm_sustain_tlv
+perm_sustain_bpf
+perm_sustain_clin
+``` 
+
 ### Define mechanism categories for further analyses 
 ```{r}
-df_rvals <- df_rvals %>%
+df_rvals_sustain <- df_rvals_sustain %>%
   mutate(category = recode(category,
                            "functional cortical hubs" = "functional cortico-cortical strength centrality",
                            "structural cortical hubs" = "structural cortico-cortical strength centrality",
@@ -254,9 +304,8 @@ categories <- c("functional cortico-cortical strength centrality",
 
 
 # Filter dataset to relevant categories only
-df_sub <- df_rvals %>% filter(category %in% categories)
+df_sub <- df_rvals_sustain %>% filter(category %in% categories)
 ```
-
 
 ### Perform stats between groups 
 ```{r}
@@ -321,8 +370,38 @@ View(final_table)
 write.csv(final_table, "one_sample_two_sample_results_09092025.csv", row.names = FALSE)
 ```
 
+### Perform stats between sustain  
+```{r}
+# -------------------------------
+# Two-sample Welch t-tests by sustain subgroup
+# -------------------------------
+two_sample_results_sustain <- df_sub %>%
+  group_by(category) %>%
+  t_test(z_value ~ ml_subtype, var.equal = FALSE) %>%
+  adjust_pvalue(method = "fdr") %>%
+  add_significance()
 
-### Violin plots results indiv diff mechanims
+# -------------------------------
+# Combine results
+# -------------------------------
+final_table_sustain <-
+    two_sample_results_sustain %>%
+      rename(
+        TwoSample_group1 = group1,
+        TwoSample_group2 = group2,
+        TwoSample_t      = statistic,
+        TwoSample_df     = df,
+        TwoSample_p      = p,
+        TwoSample_p.adj  = p.adj,
+        TwoSample_sig    = p.adj.signif
+      )
+
+View(final_table_sustain)
+write.csv(final_table_sustain, "two_sample_results_sustain_10062026.csv", row.names = FALSE)
+
+```
+
+### OLD Violin plots results indiv diff mechanims
 ```{r}
 # -------------------------------
 # Violin plot for atrophy HYDRA (all subjects pooled)
@@ -349,14 +428,16 @@ effect_labels <- one_sample_results %>%
 
 p <- ggplot(df_all, aes(x = category_wrapped, y = z_value, fill = category)) +
   geom_half_violin(side = "r", trim = TRUE, alpha = 0.6, aes(color = factor(category))) +
-  geom_half_point(side = "l", width = 0.8, size = 0.5, alpha = 0.4, aes(color = factor(category))) +
+  #geom_half_point(side = "l", width = 0.8, linewidth = 0.5, alpha = 0.4, aes(color = factor(category))) + 
+  #geom_beeswarm(dodge.width = 0.05, size = 0.5, alpha = 0.4, aes(color = factor(category)), cex = 0.1, side = -1) +
+  geom_jitter(width = 0.15, size = 0.5, alpha = 0.4, aes(x = as.numeric(category) -0.25, color = factor(category))) +
   geom_boxplot(width = 0.15, outlier.shape = NA, color = "black", alpha = 0.6) +
-  geom_hline(yintercept = 0, linetype = "dashed", color = "black", size = 0.3) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black", linewidth = 0.3) +
   geom_text(data = effect_labels, aes(x=category_wrapped, y = 1.8, label = stars), 
             inherit.aes = FALSE, size =5, fontface ="bold") +
   coord_cartesian(ylim = c(-2, 2)) +
   labs(title = "", 
-       y = expression("Fisher's " * italic(z)), x = NULL, size=12) +
+       y = expression("Fisher's " * italic(z)), x = NULL) +
   theme_classic(base_size = 12) +
   theme(
     text= element_text(family= "Arial"),
@@ -364,7 +445,7 @@ p <- ggplot(df_all, aes(x = category_wrapped, y = z_value, fill = category)) +
     axis.text.x = element_text(angle = 0, hjust = 0.5, size=12),
     axis.text.y = element_text(size=12), 
     plot.title = element_text(size = 9, face = "bold", hjust = 0.3),
-    panel.border = element_rect(color= "black", fill = NA, size =0.5), 
+    panel.border = element_rect(color= "black", fill = NA, linewidth = 0.5), 
     axis.line = element_blank()
   )
 
@@ -374,7 +455,318 @@ ggsave(
   filename = "../scripts/figures/all_mechanisms.png", plot = p, width = 20, height = 4,  dpi = 500)
 ```
 
-### Raincloud plots Hydra sub-groups 
+### NEW plot compute pvalues
+```{r}
+# -----------------------------------------
+# Percentage of significant p-values (<0.05)
+# -----------------------------------------
+
+sig_labels <- df_rvals_sustain %>%
+  filter(!is.na(p_value), is.finite(p_value)) %>%
+  group_by(category) %>%
+  summarise(
+    percent_sig = mean(p_value < 0.05) * 100
+  ) %>%
+  mutate(
+    label = paste0(round(percent_sig, 1), "%"),
+    category_wrapped = str_wrap(category, width = 20)
+  )
+
+# -----------------------------------------
+# Plot
+# -----------------------------------------
+
+df_all_p <- df_rvals_sustain %>%
+  filter(!is.na(p_value), is.finite(p_value))  %>%
+  mutate(category = factor(category, levels= categories))
+
+df_all_p$category_wrapped <- factor(
+  str_wrap(as.character(df_all_p$category), width = 20), 
+  levels = str_wrap(categories, width = 20))
+
+p_pvalues <- ggplot(df_all, aes(x = category_wrapped, y = p_value, fill = category)) +
+  geom_half_violin(side = "r", trim = TRUE, alpha = 0.6, aes(color = factor(category))) +
+  #geom_beeswarm(dodge.width = 0.5, size = 0.5, alpha = 0.4, aes(color = factor(category)), cex = 0.3) +
+  geom_jitter(width = 0.15, size = 0.5, alpha = 0.4, aes(x = as.numeric(category) -0.25, color = factor(category))) +
+  #geom_boxplot(width = 0.15, outlier.shape = NA, color = "black", alpha = 0.6) +
+  geom_hline(yintercept = 0.05, linetype = "dashed", color = "black", linewidth = 0.3) +
+  geom_text(data = sig_labels, aes(x=category_wrapped, y = 0.95, label = label), 
+            inherit.aes = FALSE, size =5, fontface ="bold") +
+  coord_cartesian(ylim = c(0, 1)) +
+  labs(title = "", 
+       y = expression(italic(p)*"-values"), x = NULL) +
+  theme_classic(base_size = 12) +
+  theme(
+    text= element_text(family= "Arial"),
+    legend.position = "none",
+    axis.text.x = element_text(angle = 0, hjust = 0.5, size=12),
+    axis.text.y = element_text(size=12), 
+    plot.title = element_text(size = 9, face = "bold", hjust = 0.3),
+    panel.border = element_rect(color= "black", fill = NA, linewidth = 0.5), 
+    axis.line = element_blank()
+  )
+
+print(p_pvalues)
+
+ggsave(
+  filename = "../scripts/figures/all_mechanisms_pvalues.png", plot = p_pvalues, width = 20, height = 4,  dpi = 500)
+```
+
+```{r}
+library(tidyverse)
+library(RColorBrewer)
+
+# -----------------------------------------
+# Define modality groups and colors
+# -----------------------------------------
+modality_groups <- list(
+  "Nodal stress"= c("functional cortico-cortical strength centrality",
+                    "functional subcortico-cortical strength centrality",
+                    "structural cortico-cortical strength centrality",
+                    "structural subcortico-cortical strength centrality"),
+  
+  "Transneuronal degeneration" = c("functional cortico-cortical neighbourhood atrophy",
+                    "functional subcortico-cortical neighbourhood atrophy",
+                    "structural cortico-cortical neighbourhood atrophy",
+                    "structural subcortico-cortical neighbourhood atrophy"),
+  
+  "Lesional disconnection"  = c("lesional cortico-cortical disconnection",
+                                "lesional subcortico-cortical disconnection"),
+  
+  "Transcriptomic vulnerability"   = c("transcriptomic cortico-cortical neighbourhood atrophy",
+                         "transcriptomic subcortico-cortical neighbourhood atrophy")
+)
+
+modality_map <- stack(modality_groups) %>%
+  rename(category = values, modality = ind)
+
+short_labels <- c(
+  "functional cortico-cortical strength centrality"      = "functional\ncortico-cortical\nstrength centrality",
+  "functional subcortico-cortical strength centrality"   = "functional\nsubcortico-cortical\nstrength centrality",
+  "structural cortico-cortical strength centrality"      = "structural\ncortico-cortical\nstrength centrality",
+  "structural subcortico-cortical strength centrality"   = "structural\nsubcortico-cortical\nstrength centrality",
+  
+  "functional cortico-cortical neighbourhood atrophy"    = "functional\ncortico-cortical\nneighbourhood\natrophy",
+  "structural cortico-cortical neighbourhood atrophy"    = "structural\ncortico-cortical\nneighbourhood\natrophy",
+  "functional subcortico-cortical neighbourhood atrophy" = "functional\nsubcortico-cortical\nneighbourhood\natrophy",
+  "structural subcortico-cortical neighbourhood atrophy" = "structural\nsubcortico-cortical\nneighbourhood\natrophy",
+  
+  "lesional cortico-cortical disconnection"              = "lesional\ncortico-cortical\ndisconnection",
+  "lesional subcortico-cortical disconnection"           = "lesional\nsubcortico-cortical\ndisconnection",
+  "transcriptomic cortico-cortical neighbourhood atrophy"  = "transcriptomic\ncortico-cortical\nneighbourhood\natrophy",
+  "transcriptomic subcortico-cortical neighbourhood atrophy"= "transcriptomic\nsubcortico-cortical\nneighbourhood\natrophy"
+)
+
+modality_colors <- c(
+  "Nodal stress"                 = "#7F77DD",
+  "Transneuronal degeneration"   = "#1D9E75",
+  "Lesional disconnection"       = "#BA7517",
+  "Transcriptomic vulnerability" = "#D85A30"
+)
+
+modality_colors <- c(
+     "Nodal stress"                 = "#4878A8",  # steel blue
+     "Transneuronal degeneration"   = "#6BAF8E",  # sage green
+     "Lesional disconnection"       = "#C4935A",  # warm tan
+     "Transcriptomic vulnerability" = "#A07BB5"   # dusty lavender
+)
+
+# -----------------------------------------
+# Prepare data
+# -----------------------------------------
+df_all_p <- df_rvals %>%
+  filter(!is.na(p_value), is.finite(p_value)) %>%
+  mutate(category = factor(category, levels = categories)) %>%
+  left_join(modality_map, by = "category") %>%
+  mutate(
+    short_label = short_labels[as.character(category)],
+    short_label = factor(short_label, levels = short_labels[categories])
+  )
+
+# -----------------------------------------
+# Percentage of significant p-values (<0.05)
+# -----------------------------------------
+sig_labels <- df_all_p %>%
+  group_by(category, modality, short_label) %>%
+  summarise(percent_sig = mean(p_value < 0.05) * 100, .groups = "drop") %>%
+  mutate(label = paste0(round(percent_sig, 1), "%"))
+
+# -----------------------------------------
+# Bracket annotations for modality groups
+# -----------------------------------------
+bracket_df <- data.frame(
+  modality  = names(modality_groups),
+  x_start   = c(0.6, 4.6, 8.6, 10.6),
+  x_end     = c(4.4, 8.4, 10.4, 12.4),
+  x_mid     = c(2.5, 6.5, 9.5, 11.5),
+  color     = unname(modality_colors)
+)
+
+# -----------------------------------------
+# Plot
+# -----------------------------------------
+p_pvalues <- ggplot(df_all_p, aes(x = short_label, y = p_value, fill = modality, color = modality)) +
+  #geom_half_violin(side = "r", trim = TRUE, alpha = 0.25, aes(fill = modality, color = modality)) +
+  #geom_beeswarm(dodge.width = 0.5, size = 0.5, alpha = 0.25, aes(fill = modality, color = factor(modality)), cex = 0.15) +
+  geom_beeswarm(aes(alpha = ifelse(p_value > 0.05, 0.12, 0.3), colour = modality), dodge.width = 0.5, size = 0.5, cex=0.15)+
+  #geom_jitter(width = 0.12, size = 0.4, alpha = 0.35, aes(x = as.numeric(short_label) - 0.22, color = modality)) +
+  geom_hline(yintercept = 0.05, linetype = "dashed", color = "#E24B4A", linewidth = 0.6) +
+  annotate("text", x = -Inf, y = 0.05, label = "0.05", hjust = 1.1, vjust = -0.4, size = 3.8, color = "#E24B4A") +
+
+  # % significant labels at top
+  geom_text(data = sig_labels,
+            aes(x = short_label, y = 0.97, label = label,
+                color = modality),
+            inherit.aes = FALSE, size = 3.8, fontface = "bold") +
+
+  annotate("segment",
+           x    = bracket_df$x_start, xend = bracket_df$x_end,
+           y    = 1.06,               yend = 1.06,
+           color = bracket_df$color,  linewidth = 1.8,
+           lineend = "round") +
+
+  # Modality labels above brackets
+  annotate("text",
+           x     = bracket_df$x_mid,
+           y     = 1.10,
+           label = bracket_df$modality,
+           color = bracket_df$color,
+           size  = 3.5, fontface = "bold") +
+
+  # Scales
+  scale_fill_manual(values  = modality_colors) +
+  scale_color_manual(values = modality_colors) +
+
+  coord_cartesian(ylim = c(0, 1.14), clip = "off") +
+
+  labs(
+    y = expression(italic(p)*"-values"),
+    x = NULL
+  ) +
+
+  theme_classic(base_size = 12) +
+  theme(
+    text             = element_text(family = "Arial"),
+    legend.position  = "none",
+    axis.text.x      = element_text(angle = 0, hjust = 0.5,
+                                    size = 10, lineheight = 1.1),
+    axis.text.y      = element_text(size = 11),
+    axis.title.y     = element_text(size = 12),
+    plot.caption     = element_text(size = 8, color = "grey50",
+                                    hjust = 0, margin = margin(t = 8)),
+    panel.border     = element_rect(color = "black", fill = NA,
+                                    linewidth = 0.5),
+    axis.line        = element_blank(),
+    plot.margin      = margin(t = 30, r = 60, b = 10, l = 10)
+  )
+
+print(p_pvalues)
+
+ggsave(
+  filename = "../scripts/figures/all_mechanisms_pvalues.png",
+  plot     = p_pvalues,
+  width    = 17, height = 5, dpi = 500
+)
+
+```
+### NEW Violin plots results indiv diff mechanims
+```{r}
+# -------------------------------
+# Violin plot for atrophy HYDRA (all subjects pooled)
+# -------------------------------
+df_all <- df_rvals %>%
+    filter(!is.na(z_value), is.finite(z_value)) %>%
+    mutate(category = factor(category, levels = categories)) %>%
+    left_join(modality_map, by = "category") %>%
+    mutate(
+        short_label = short_labels[as.character(category)],
+        short_label = factor(short_label, levels = short_labels[categories])
+    )
+
+effect_labels <- one_sample_results %>%
+    as.data.frame() %>%
+    select(category, magnitude) %>%
+    distinct() %>%
+    left_join(modality_map, by = "category") %>%
+    mutate(
+        short_label = factor(short_labels[category], levels = short_labels[categories]),
+        magnitude   = as.character(magnitude),
+        stars = case_when(
+            magnitude == "small"    ~ "*",
+            magnitude == "moderate" ~ "**",
+            magnitude == "large"    ~ "***",
+            TRUE                    ~ ""
+        )
+    )
+
+p <- ggplot(df_all, aes(x = short_label, y = z_value, fill = modality, color = modality)) +
+    geom_half_violin(side = "r", trim = TRUE, alpha = 0.25) +
+    geom_jitter(aes(x = as.numeric(short_label) - 0.22), alpha=0.4, width = 0.15, size = 0.5) +
+    scale_alpha_identity() +
+    geom_boxplot(width = 0.12, outlier.shape = NA, color = "black", alpha = 0.5, linewidth = 0.4) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+    geom_text(data = effect_labels,
+              aes(x = short_label, y = 1.85, label = stars, color = modality),
+              inherit.aes = FALSE, size = 5, fontface = "bold") +
+    annotate("segment",
+             x     = bracket_df$x_start, xend = bracket_df$x_end,
+             y     = 2.12,               yend = 2.12,
+             color = bracket_df$color,   linewidth = 1.5, lineend = "round") +
+    
+    annotate("text",
+             x     = bracket_df$x_mid,
+             y     = 2.26,
+             label = bracket_df$modality,
+             color = bracket_df$color,
+             size  = 3.5, fontface = "bold") +
+    
+    scale_fill_manual(values  = modality_colors) +
+    scale_color_manual(values = modality_colors) +
+    
+    coord_cartesian(ylim = c(-1.5, 2.35), clip = "off") +
+    
+    labs(y = expression("Fisher's " * italic(z)), x = NULL) +
+    
+    theme_classic(base_size = 12) +
+    theme(
+        text            = element_text(family = "Arial"),
+        legend.position = "none",
+        axis.text.x     = element_text(angle = 0, hjust = 0.5,
+                                       size = 10, lineheight = 1.1),
+        axis.text.y     = element_text(size = 11),
+        axis.title.y    = element_text(size = 12),
+        plot.caption    = element_text(size = 7.5, color = "grey50",
+                                       hjust = 0, margin = margin(t = 8)),
+        panel.border    = element_rect(color = "black", fill = NA, linewidth = 0.5),
+        axis.line       = element_blank(),
+        plot.margin     = margin(t = 35, r = 20, b = 10, l = 10)
+    )
+
+print(p)
+
+ggsave(filename = "../scripts/figures/all_mechanisms.png", plot = p, width = 20, height = 6, dpi = 500)
+```
+
+### Merge plots
+```{r}
+library(patchwork)
+
+combined <- p / p_pvalues +
+  plot_annotation(tag_levels = "a", 
+  theme = theme(
+    plot.tag = element_text(size = 14, face = "bold", family = "Arial")
+  ))
+
+print(combined)
+
+ggsave(
+  filename = "../scripts/figures/all_mechanisms_combined.png",
+  plot     = combined,
+  width    = 20, height = 10, dpi = 500
+)
+```
+
+### OLD raincloud plots hydra  
 ```{r}
 # -------------------------------
 # plot violin for atrophy hydra 
@@ -436,6 +828,125 @@ ggsave(
 
 ```
 
+### NEW raincloud plots hydra  
+```{r}
+hydra_colors <- c("HYDRA1" = "#4C72B0", "HYDRA2" = "#DD8452")
+
+plots <- lapply(categories, function(cat) {
+  df_cat <- df_rvals %>%
+    filter(category == cat, !is.na(z_value), is.finite(z_value)) %>%
+    mutate(assignment_2_f = factor(assignment_2, levels = c(1, 2),
+                                   labels = c("HYDRA1", "HYDRA2")))
+
+  cat_wrapped <- stringr::str_wrap(cat, width = 30)
+
+  sig_label <- final_table %>%
+    filter(category == cat) %>%
+    pull(TwoSample_newsig)
+
+  p <- ggplot(df_cat, aes(x = assignment_2_f, y = z_value,
+                           fill = assignment_2_f, color = assignment_2_f)) +
+   
+    #geom_half_violin(side = "r", alpha = 0.45, trim = FALSE, scale = "width") +
+    geom_quasirandom(width = 0.12, size = 0.7, alpha = 0.35) +
+    #geom_jitter(alpha=0.4, size = 0.5, aes(color = assignment_2_f), x= -0.22) +
+    geom_boxplot(width = 0.12, outlier.shape = NA,
+                 color = "grey20", fill = "white", alpha = 0.7, linewidth = 0.4) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.3) +
+    scale_fill_manual(values = hydra_colors) +
+    scale_color_manual(values = hydra_colors) +
+    coord_cartesian(ylim = c(-2.2, 2.2), clip = "off") +
+    labs(title = cat_wrapped,
+         y = expression("Fisher's " * italic(z)),
+         x = NULL) +
+    theme_classic(base_size = 11) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(size = 10, hjust = 0.5, face = "bold",
+                                margin = margin(b = 4)),
+      axis.text.x = element_text(size = 10, hjust = 0.5),
+      axis.text.y = element_text(size = 10),
+      panel.border = element_rect(color = "grey30", fill = NA, linewidth = 0.4),
+      axis.line = element_blank(),
+      plot.margin = margin(6, 6, 6, 6)
+    )
+
+  
+  if (!is.na(sig_label) && sig_label != "ns") {
+    y_line <- 1.85
+    y_text <- 1.97
+    p <- p +
+      annotate("segment", x = 1, xend = 2, y = y_line, yend = y_line,           color = "black", linewidth = 0.35) +
+      annotate("text", x = 1.5, y = y_text, label = sig_label, size = 4, color = "black")
+  }
+
+  return(p)
+})
+
+plot_grid <- wrap_plots(plots, ncol = 6)
+ggsave("../scripts/figures/hydra_plots.png", plot = plot_grid,
+       width = 20, height = 6, dpi = 300, bg = "white")
+
+```
+
+### NEW raincloud plots sustain 
+```{r}
+sustain_colors <- c("SuStaIn1" = "#4C72B0", "SuStaIn2" = "#DD8452")
+
+plots_sustain <- lapply(categories, function(cat) {
+  df_cat <- df_rvals_sustain %>%
+    filter(category == cat, !is.na(z_value), is.finite(z_value)) %>%
+    mutate(ml_subtype_f = factor(ml_subtype, levels = c(1, 2),
+                                 labels = c("SuStaIn1", "SuStaIn2")))
+  
+  cat_wrapped <- stringr::str_wrap(cat, width = 30)
+  
+  sig_label <- final_table_sustain %>%
+    filter(category == cat) %>%
+    pull(TwoSample_sig)
+  
+  p <- ggplot(df_cat, aes(x = ml_subtype_f, y = z_value,
+                           fill = ml_subtype_f, color = ml_subtype_f)) +
+    geom_quasirandom(width = 0.12, size = 0.7, alpha = 0.35) +
+    geom_boxplot(width = 0.12, outlier.shape = NA,
+                 color = "grey20", fill = "white", alpha = 0.7, linewidth = 0.4) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.3) +
+    scale_fill_manual(values = sustain_colors) +
+    scale_color_manual(values = sustain_colors) +
+    coord_cartesian(ylim = c(-2.2, 2.2), clip = "off") +
+    labs(title = cat_wrapped,
+         y = expression("Fisher's " * italic(z)),
+         x = NULL) +
+    theme_classic(base_size = 11) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(size = 10, hjust = 0.5, face = "bold",
+                                margin = margin(b = 4)),
+      axis.text.x = element_text(size = 10, hjust = 0.5),
+      axis.text.y = element_text(size = 10),
+      panel.border = element_rect(color = "grey30", fill = NA, linewidth = 0.4),
+      axis.line = element_blank(),
+      plot.margin = margin(6, 6, 6, 6)
+    )
+  
+  if (!is.na(sig_label) && sig_label != "ns") {
+    y_line <- 1.85
+    y_text <- 1.97
+    p <- p +
+      annotate("segment", x = 1, xend = 2, y = y_line, yend = y_line,
+               color = "black", linewidth = 0.35) +
+      annotate("text", x = 1.5, y = y_text, label = sig_label, size = 4, color = "black")
+  }
+  return(p)
+})
+
+plot_grid_sustain <- wrap_plots(plots_sustain, ncol = 4)
+print(plot_grid_sustain)
+ggsave("../scripts/figures/sustain_plots.png", plot = plot_grid_sustain,
+       width = 11, height = 8, dpi = 300, bg = "white")
+
+
+``` 
 ### Perform stats between clinical phenotypes 
 ```{r}
 # -------------------------------
@@ -613,3 +1124,93 @@ plot_grid
 ggsave(
   filename = "../scripts/figures/clinical_phenotypes_plots.png", plot = plot_grid, width = 20, height = 12,  dpi = 300)
 ```
+
+### 
+```{r}
+library(patchwork)
+library(cowplot)
+library(ggplot2)
+img_plot <- function(path, label = NULL){
+  ggdraw() + draw_image(path) +
+  draw_label(label, x=0.02, y =0.96, hjust=0, vjust=1, color="white", size = 4, fontface = "bold") +
+  draw_label("R", x=0.01, y =0.25, hjust=0, vjust=0.5, color="white", size = 3) +
+  draw_label("L", x=0.97, y =0.25, hjust=1, vjust=0.5, color="white", size = 3) +
+  theme_void()
+
+}
+
+path <-"/data/anw/knw-work/g.pontillo/predictive_modelling/code/stats/AtrophyModelling/scripts/R1"
+p1 <-img_plot(file.path(path, "LPM.png"), "A")
+p2 <-img_plot(file.path(path,"DPM.png"), "B")
+p3 <-img_plot(file.path(path,"std_LPM.png"), "C")
+p4 <-img_plot(file.path(path,"std_DPM.png"), "D")
+
+final <- (p1 | p2) / (p3 | p4) & 
+  theme(plot.background=element_rect(fill="black", color=NA), 
+        plot.margin = margin(0,0,0,0))
+
+final <- final + 
+  plot_layout(guides = "collect") & 
+  plot_annotation(theme = theme(plot.background=element_rect(fill="black", color=NA), 
+                                 plot.margin = margin(0,0,0,0)))
+ggsave("/data/anw/knw-work/g.pontillo/predictive_modelling/code/stats/AtrophyModelling/scripts/figures/lesion_probs.png", final, width=4, height=3, dpi=300, bg="black")
+
+```
+
+```{r}
+plots_sustain <- lapply(categories, function(cat) {
+  df_cat <- df_rvals_sustain %>%
+    filter(category == cat, !is.na(z_value), is.finite(z_value)) %>%
+    mutate(ml_subtype_f = factor(ml_subtype, levels = c(1, 2),
+                                 labels = c("SuStaIn1", "SuStaIn2")))
+  
+  cat_wrapped <- stringr::str_wrap(cat, width = 30)
+  
+  # pull raw p-value and convert with p_to_sig()
+  p_val <- final_table_sustain %>%
+    filter(category == cat) %>%
+    pull(TwoSample_p)
+  
+  sig_label <- p_to_sig(p_val)
+  
+  p <- ggplot(df_cat, aes(x = ml_subtype_f, y = z_value,
+                           fill = ml_subtype_f, color = ml_subtype_f)) +
+    geom_quasirandom(width = 0.12, size = 0.7, alpha = 0.35) +
+    geom_boxplot(width = 0.12, outlier.shape = NA,
+                 color = "grey20", fill = "white", alpha = 0.7, linewidth = 0.4) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.3) +
+    scale_fill_manual(values = sustain_colors) +
+    scale_color_manual(values = sustain_colors) +
+    coord_cartesian(ylim = c(-2.2, 2.2), clip = "off") +
+    labs(title = cat_wrapped,
+         y = expression("Fisher's " * italic(z)),
+         x = NULL) +
+    theme_classic(base_size = 11) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(size = 10, hjust = 0.5, face = "bold",
+                                margin = margin(b = 4)),
+      axis.text.x = element_text(size = 10, hjust = 0.5),
+      axis.text.y = element_text(size = 10),
+      panel.border = element_rect(color = "grey30", fill = NA, linewidth = 0.4),
+      axis.line = element_blank(),
+      plot.margin = margin(6, 6, 6, 6)
+    )
+  
+  if (!is.na(sig_label) && sig_label != "ns") {
+    y_line <- 1.85
+    y_text <- 1.97
+    p <- p +
+      annotate("segment", x = 1, xend = 2, y = y_line, yend = y_line,
+               color = "black", linewidth = 0.35) +
+      annotate("text", x = 1.5, y = y_text, label = sig_label, size = 4, color = "black")
+  }
+  return(p)
+})
+
+plot_grid_sustain <- wrap_plots(plots_sustain, ncol = 4)
+print(plot_grid_sustain)
+ggsave("/data/anw/knw-work/g.pontillo/predictive_modelling/code/stats/AtrophyModelling/scripts/figures/sustain_plots.png", plot = plot_grid_sustain,
+       width = 11, height = 8, dpi = 300, bg = "white")
+```
+

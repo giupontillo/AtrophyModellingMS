@@ -28,6 +28,8 @@
 *.out
 */slurm*out
 slurm*out
+slurm*
+*/*/slurm*
 */old
 */tmp
 */*/old
@@ -48,14 +50,14 @@ Thumbs.db
 #########
 repos/
 .Rproj.user
+.Rhistory
 
 # data and output #
 #########
-*.csv
-*.tsv
 *.Rds
+*/*.RData
 *.png
-data/
+all_data/
 output/
 
 # environment #
