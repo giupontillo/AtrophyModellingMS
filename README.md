@@ -20,12 +20,20 @@ This repository contains the code associated with our research paper to reproduc
 Clinical progression is strongly linked to grey matter atrophy in multiple sclerosis (MS), detectable early on MRI and progressing non-randomly across the brain. However, the mechanisms driving its spatio-temporal progression and individual variability remain unclear. Using MRIs from 2,187 participants, alongside normative data, we systematically investigated network-based mechanisms underlying MS-related atrophy. Regional atrophy colocalised with functional cortical hubs, supporting the *nodal stress* hypothesis, and propagated along anatomical and functional connections, consistent with *transneuronal degeneration*. *Lesional disconnection* and *transcriptomic vulnerability* played marginal roles. Patient- and subgroup-level analyses revealed that network-based mechanisms are specifically linked to MS-related neurodegeneration and may operate differently in distinct subtypes or disease phases. Atrophy patterns were anchored to the connectivity profiles of disease epicentres involving the visual, sensorimotor, and temporal cortices, and the hippocampi and thalami. Network-based measures enhanced the prediction of future atrophy progression in individual with MS, providing a mechanistic framework to understand neurodegeneration in MS.
 
 ![Fig. 1. ](figures/Fig1.png)
-<small>**Fig. 1. Study workflow.** (a) The study integrated three datasets: MS Cohort and healthy controls, including T1-weighted (T1w) and FLAIR scans; the Human Connectome Project (HCP), providing structural and functional connectomes (SC/FC); and the Allen Human Brain Atlas (AHBA), providing gene expression data. (b) In the MS cohort, lesions were segmented using LST-AI and subsequently T1w scans were filled with NiftySeg. Disconnectome matrices were computed using the Lesion Quantification Toolkit (LQT), while cortical thickness and subcortical volumes were extracted with FreeSurfer. Atrophy maps were generated using Cohen’s d, and connectome and gene expression data were preprocessed using the ENIGMA toolbox. Neighbouring atrophy maps were obtained as described in Methods (A. Vo et *al.*). (c) Statistical analyses included spin permutation tests (n=10,000) to assess spatial correspondence. Created in BioRender. Schoonheim, M. (2026) https://BioRender.com/nf6xdo8 and adapted with permission from (A. Arnatkeviciute *al.*, and A. Vo et *al.*).</small>
+<small>**Fig. 1. Study workflow.** (a) The study integrated three datasets: MS Cohort and healthy controls, including T1-weighted (T1w) and FLAIR scans; the Human Connectome Project (HCP), providing structural and functional connectomes (SC/FC); and the Allen Human Brain Atlas (AHBA), providing gene expression data. (b) In the MS cohort, lesions were segmented using LST-AI and subsequently T1w scans were filled with NiftySeg. Disconnectome matrices were computed using the Lesion Quantification Toolkit (LQT), while cortical thickness and subcortical volumes were extracted with FreeSurfer. Atrophy maps were generated using Cohen’s d, and connectome and gene expression data were preprocessed using the ENIGMA toolbox. Neighbouring atrophy maps were obtained as described in Methods (A. Vo et *al.*). (c) Statistical analyses included spin permutation tests (n=10,000) to assess spatial correspondence. Created in BioRender. Schoonheim, M. (2026) https://BioRender.com/nf6xdo8 and adapted with permission from (A. Arnatkeviciute *al.*, and A. Vo et *al.*), licensed under a 
+Creative Commons Attribution License 4.0 (CC BY-NC-ND 4.0).</small>
 
 ## Repository Structure
 
 ```
 .
+├── data/                   # Group-level data
+	├── atrophy            	     # atrophy data
+    ├── disc		    	     # disconnection data
+    ├── ecd				         # euclidean distance data
+    ├── ge			             # AHBA data
+    ├── hcp_connectivity		 # HCP data 
+    └── neighbourhood_atrophy	 # neighburhood-weighted data 
 ├── figures/                # Figures 
 ├── LICENSE                 # License 
 ├── README.md               # This file
@@ -43,6 +51,7 @@ Clinical progression is strongly linked to grey matter atrophy in multiple scler
 ### Data Availability
 
 - All data needed to evaluate the conclusions of this work are present in the manuscript  and/or the Supplementary Materials. Group-level data is available at https://zenodo.org/records/18632256. Due to the explicit terms of the informed consent signed by the study participants, and in compliance with GDPR regulations, individual-level participants metrics cannot be hosted in an open public repository. However, pseudonymized datasets can be made available to qualified researchers for non-commercial research replication purposes. Requests for data access must be submitted to the MS Center Amsterdam (contact via email: bureaumscentrum@amsterdamumc.nl) and are subject to the approval of a formal Material Transfer Agreement. The code used for the analyses is available on GitHub (https://github.com/giupontillo/AtrophyModellingMS) and Zenodo https://zenodo.org/records/18632256. All additional resources are cited in the manuscript and/or the Supplementary Materials.
+- 
 - Normative datasets were used from the ENIGMA toolbox but are available: 
 	- Human Connectome Project (HCP): https://www.humanconnectome.org/ 
 	- Allen Human Brain Atlas (AHBA): https://human.brain-map.org/
