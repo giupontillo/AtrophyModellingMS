@@ -2,7 +2,7 @@
 
 [![Paper Status](https://img.shields.io/badge/Paper-Under%20Review-yellow)]() 
 [![Preprint](https://img.shields.io/badge/Preprint-DOI%3A10.1101%2F2024.01.01.123456-blue)](https://doi.org/10.64898/2026.02.13.26346243) 
-[![Github repo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.123456.svg)](https://zenodo.org/records/18632256)
+[![Github repo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.123456.svg)](https://zenodo.org/records/21281372)
 [![License](https://img.shields.io/badge/License-MIT-orange.svg)]()
 
 This repository contains the code associated with our research paper to reproduce the results presented in the manuscript: 
@@ -50,7 +50,7 @@ Creative Commons Attribution License 4.0 (CC BY-NC-ND 4.0).</small>
 
 ### Data Availability
 
-- All data needed to evaluate the conclusions of this work are present in the manuscript  and/or the Supplementary Materials. Group-level data is available at https://zenodo.org/records/18632256. Due to the explicit terms of the informed consent signed by the study participants, and in compliance with GDPR regulations, individual-level participants metrics cannot be hosted in an open public repository. However, pseudonymized datasets can be made available to qualified researchers for non-commercial research replication purposes. Requests for data access must be submitted to the MS Center Amsterdam (contact via email: bureaumscentrum@amsterdamumc.nl) and are subject to the approval of a formal Material Transfer Agreement. The code used for the analyses is available on GitHub (https://github.com/giupontillo/AtrophyModellingMS) and Zenodo https://zenodo.org/records/18632256. All additional resources are cited in the manuscript and/or the Supplementary Materials.
+- All data needed to evaluate the conclusions of this work are present in the manuscript  and/or the Supplementary Materials. Group-level data is available at https://zenodo.org/records/21281372. Due to the explicit terms of the informed consent signed by the study participants, and in compliance with GDPR regulations, individual-level participants metrics cannot be hosted in an open public repository. However, pseudonymized datasets can be made available to qualified researchers for non-commercial research replication purposes. Requests for data access must be submitted to the MS Center Amsterdam (contact via email: bureaumscentrum@amsterdamumc.nl) and are subject to the approval of a formal Material Transfer Agreement. The code used for the analyses is available on GitHub (https://github.com/giupontillo/AtrophyModellingMS) and Zenodo https://zenodo.org/records/21281372. All additional resources are cited in the manuscript and/or the Supplementary Materials.
   
 - Normative datasets were used from the ENIGMA toolbox but are available: 
 	- Human Connectome Project (HCP): https://www.humanconnectome.org/ 
